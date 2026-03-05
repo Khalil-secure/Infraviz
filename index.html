@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Infra Viz</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<style>
+:root {
+  --bg:      #0D1117;
+  --panel:   #161B22;
+  --card:    #1C2230;
+  --elevated:#21293A;
+  --border:  #2A3547;
+  --border2: #3A4F66;
+  --t1: #E8EDF4;
+  --t2: #9BADC4;
+  --t3: #4D6480;
+  --green:  #3FB950;
+  --yellow: #D29922;
+  --blue:   #58A6FF;
+  --red:    #F85149;
+  --purple: #BC8CFF;
+  --teal:   #39C5CF;
+  --orange: #E8852A;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--t1);font-family:-apple-system,'Segoe UI',system-ui,sans-serif;font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+/* TOP BAR */
+#topbar{height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0;z-index:30;}
+.logo{font-weight:700;font-size:13px;color:var(--t1);}
+.logo span{color:var(--t3);}
+.stat-grp{display:flex;gap:14px;margin-left:8px;padding-left:12px;border-left:1px solid var(--border);}
+.stat{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--t3);}
+.stat b{color:var(--t2);font-weight:600;}
+.stat .sd{width:7px;height:7px;border-radius:50%;}
+.actions{margin-left:auto;display:flex;gap:6px;align-items:center;}
+#search-wrap{position:relative;display:flex;align-items:center;}
+#search{background:var(--card);border:1px solid var(--border);border-radius:5px;padding:4px 10px 4px 28px;font-size:12px;color:var(--t1);outline:none;width:190px;font-family:inherit;transition:border-color .15s;}
+#search:focus{border-color:var(--blue);}
+#search::placeholder{color:var(--t3);}
+.si{position:absolute;left:9px;color:var(--t3);font-size:12px;pointer-events:none;}
+#search-results{position:absolute;top:calc(100% + 4px);left:0;width:230px;background:var(--panel);border:1px solid var(--border2);border-radius:6px;z-index:100;display:none;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.5);}
+#search-results.show{display:block;}
+.sr-item{padding:7px 12px;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--t2);}
+.sr-item:hover{background:var(--elevated);color:var(--t1);}
+.sr-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.sr-kind{font-size:9px;color:var(--t3);margin-left:auto;text-transform:uppercase;font-family:monospace;}
+.btn{background:var(--card);border:1px solid var(--border);border-radius:5px;padding:4px 12px;font-size:12px;color:var(--t2);cursor:pointer;transition:all .12s;white-space:nowrap;font-family:inherit;}
+.btn:hover{background:var(--elevated);color:var(--t1);border-color:var(--border2);}
+.btn-share{border-color:rgba(88,166,255,.3);color:var(--blue);background:rgba(88,166,255,.07);}
+.btn-share:hover{background:rgba(88,166,255,.14);border-color:var(--blue);}
+.btn-danger:hover{background:rgba(248,81,73,.1);color:var(--red);border-color:rgba(248,81,73,.3);}
+.btn-sep{width:1px;height:20px;background:var(--border);margin:0 2px;align-self:center;}
+
+/* SHARE TOAST */
+#share-toast{
+  position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:var(--panel);border:1px solid var(--border2);border-radius:6px;
+  padding:8px 18px;font-size:12px;color:var(--t1);
+  z-index:500;pointer-events:none;
+  opacity:0;transition:opacity .2s,transform .2s;
+  box-shadow:0 4px 16px rgba(0,0,0,.4);
+}
+#share-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+/* LAYOUT */
+.layout{flex:1;display:flex;overflow:hidden;}
+
+/* LEFT PANEL */
+#left{width:290px;min-width:200px;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--border);flex-shrink:0;position:relative;}
+.phead{padding:9px 12px 8px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;}
+.phead-title{font-size:11px;font-weight:700;color:var(--t3);letter-spacing:.6px;text-transform:uppercase;}
+.phead-hint{font-size:10px;color:var(--t3);font-family:monospace;}
+
+/* DROP ZONE — folder-aware */
+#dropzone{margin:8px;border:1px dashed var(--border2);border-radius:6px;padding:12px 10px;text-align:center;cursor:pointer;position:relative;transition:all .15s;background:rgba(88,166,255,.03);}
+#dropzone:hover,#dropzone.over{border-color:var(--blue);background:rgba(88,166,255,.07);}
+#dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+.dz-main{font-size:12px;color:var(--t2);margin-bottom:4px;}
+.dz-sub{font-size:10px;color:var(--t3);}
+.dz-or{font-size:10px;color:var(--t3);margin:5px 0;}
+.dz-folder-btn{background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.25);border-radius:4px;padding:3px 10px;font-size:11px;color:var(--blue);cursor:pointer;transition:all .12s;font-family:inherit;position:relative;display:inline-block;}
+.dz-folder-btn:hover{background:rgba(88,166,255,.18);}
+.dz-folder-btn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+
+#file-list{padding:0 8px 6px;display:flex;flex-direction:column;gap:3px;max-height:100px;overflow-y:auto;}
+.file-item{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:3px 8px;font-size:10px;font-family:monospace;}
+.fi-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t2);}
+.fi-badge{font-size:9px;padding:1px 5px;border-radius:3px;flex-shrink:0;font-weight:600;}
+.fi-inv{background:rgba(63,185,80,.12);color:#3FB950;border:1px solid rgba(63,185,80,.25);}
+.fi-play{background:rgba(88,166,255,.12);color:#58A6FF;border:1px solid rgba(88,166,255,.25);}
+.fi-vars{background:rgba(210,153,34,.12);color:#D29922;border:1px solid rgba(210,153,34,.25);}
+.fi-rm{color:var(--t3);cursor:pointer;font-size:13px;flex-shrink:0;}
+.fi-rm:hover{color:var(--red);}
+
+.tabs{display:flex;border-bottom:1px solid var(--border);}
+.tab{flex:1;padding:7px;text-align:center;font-size:11px;font-weight:600;color:var(--t3);cursor:pointer;border-bottom:2px solid transparent;transition:all .12s;letter-spacing:.3px;}
+.tab.on{color:var(--t1);border-bottom-color:var(--blue);}
+
+#editor{flex:1;background:var(--card);border:none;outline:none;color:#C9D1D9;font-family:'SFMono-Regular',Consolas,monospace;font-size:12px;line-height:1.75;padding:10px 12px;resize:none;tab-size:2;}
+#editor::placeholder{color:var(--t3);}
+
+#examples{padding:7px 8px;border-top:1px solid var(--border);display:flex;gap:5px;flex-wrap:wrap;}
+.ex{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:3px 9px;font-size:11px;color:var(--t3);cursor:pointer;transition:all .12s;}
+.ex:hover{color:var(--blue);border-color:rgba(88,166,255,.4);background:rgba(88,166,255,.06);}
+
+#pfooter{padding:8px;border-top:1px solid var(--border);display:flex;gap:5px;}
+#go-btn{flex:1;background:rgba(46,160,67,.12);border:1px solid rgba(46,160,67,.35);border-radius:5px;padding:8px;color:var(--green);font-weight:700;font-size:12px;cursor:pointer;transition:all .15s;letter-spacing:.8px;font-family:inherit;}
+#go-btn:hover{background:rgba(46,160,67,.2);border-color:var(--green);}
+
+#err{margin:0 8px 6px;padding:6px 10px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);border-radius:4px;font-size:11px;font-family:monospace;color:var(--red);display:none;}
+#err.on{display:block;}
+.rh{position:absolute;right:-3px;top:0;bottom:0;width:6px;cursor:col-resize;z-index:10;}
+
+/* CANVAS */
+#carea{flex:1;position:relative;overflow:hidden;background:var(--bg);transition:padding-right .2s;}
+canvas{position:absolute;inset:0;width:100%;height:100%;}
+
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none;transition:opacity .3s;}
+#empty.gone{opacity:0;}
+.et{font-size:14px;color:var(--t3);}
+.es{font-size:12px;color:var(--t3);opacity:.5;font-family:monospace;}
+
+/* CANVAS TOOLBAR */
+#ctoolbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:none;gap:4px;align-items:center;background:var(--panel);border:1px solid var(--border2);border-radius:6px;padding:5px 8px;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.4);}
+#ctoolbar.show{display:flex;}
+.tb{background:transparent;border:1px solid transparent;border-radius:4px;padding:3px 10px;font-size:11px;color:var(--t3);cursor:pointer;transition:all .12s;font-family:inherit;white-space:nowrap;}
+.tb:hover{background:var(--elevated);color:var(--t2);}
+.tb.on{background:rgba(88,166,255,.12);color:var(--blue);border-color:rgba(88,166,255,.3);}
+.tsep{width:1px;height:16px;background:var(--border);margin:0 2px;}
+
+/* GROUP FILTER */
+#gfilter{position:absolute;top:12px;right:12px;display:none;flex-direction:column;gap:3px;background:var(--panel);border:1px solid var(--border2);border-radius:6px;padding:10px;z-index:20;max-height:calc(100% - 80px);overflow-y:auto;min-width:155px;box-shadow:0 4px 16px rgba(0,0,0,.4);}
+#gfilter.show{display:flex;}
+#gfilter.panel-open{right:274px;}
+.gf-title{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px;}
+.gchip{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:4px;font-size:12px;color:var(--t3);cursor:pointer;transition:all .12s;}
+.gchip:hover{background:var(--elevated);}
+.gchip.on{color:var(--t1);}
+.gchip .gdot{width:9px;height:9px;border-radius:2px;flex-shrink:0;opacity:.35;}
+.gchip.on .gdot{opacity:1;}
+
+/* DETAIL PANEL — persistent side panel */
+#detail{
+  position:absolute;top:0;right:0;bottom:0;width:262px;
+  background:var(--panel);border-left:1px solid var(--border2);
+  display:none;flex-direction:column;z-index:25;
+  box-shadow:-4px 0 20px rgba(0,0,0,.4);overflow:hidden;
+}
+#detail.show{display:flex;}
+#detail-header{padding:14px 14px 10px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.dh-top{display:flex;justify-content:space-between;align-items:flex-start;}
+.d-name{font-weight:700;font-size:15px;color:var(--t1);word-break:break-all;}
+.d-meta{font-size:11px;color:var(--t3);margin-top:3px;font-family:monospace;}
+.d-close{color:var(--t3);cursor:pointer;font-size:16px;line-height:1;flex-shrink:0;margin-left:8px;}
+.d-close:hover{color:var(--t1);}
+#detail-body{flex:1;overflow-y:auto;padding:12px 14px;}
+.d-sec{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin:14px 0 6px;}
+.d-sec:first-child{margin-top:0;}
+.d-tags{display:flex;flex-wrap:wrap;gap:4px;}
+.dtag{padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;font-weight:500;}
+.dtag.s{background:rgba(63,185,80,.12);color:#3FB950;border:1px solid rgba(63,185,80,.2);}
+.dtag.i{background:rgba(210,153,34,.12);color:#D29922;border:1px solid rgba(210,153,34,.2);}
+.dtag.v{background:var(--card);color:var(--t2);border:1px solid var(--border);}
+.dep-item{display:flex;align-items:center;gap:6px;padding:5px 8px;background:var(--card);border:1px solid var(--border);border-radius:4px;margin-bottom:4px;cursor:pointer;transition:all .12s;}
+.dep-item:hover{border-color:var(--border2);background:var(--elevated);}
+.dep-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.dep-name{font-size:12px;color:var(--t1);}
+.dep-dir{font-size:9px;color:var(--t3);margin-left:auto;text-transform:uppercase;font-family:monospace;}
+#detail-note{padding:0 14px 12px;flex-shrink:0;}
+#note-input{width:100%;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:8px;color:var(--t2);font-size:11px;font-family:inherit;resize:none;outline:none;height:70px;transition:border-color .15s;}
+#note-input:focus{border-color:var(--blue);color:var(--t1);}
+#note-input::placeholder{color:var(--t3);}
+
+/* ZOOM BAR */
+#zbar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:none;gap:3px;align-items:center;background:var(--panel);border:1px solid var(--border2);border-radius:5px;padding:3px 8px;z-index:20;}
+#zbar.show{display:flex;}
+.zb{background:none;border:none;font-size:15px;color:var(--t3);cursor:pointer;padding:1px 6px;border-radius:3px;transition:all .12s;font-family:inherit;}
+.zb:hover{background:var(--elevated);color:var(--t1);}
+#zlbl{font-size:11px;color:var(--t2);min-width:38px;text-align:center;font-family:monospace;}
+
+/* PERSIST BADGE — shows when layout is saved */
+#persist-badge{position:absolute;bottom:12px;right:12px;background:rgba(63,185,80,.1);border:1px solid rgba(63,185,80,.25);border-radius:4px;padding:4px 10px;font-size:11px;color:var(--green);display:none;z-index:20;pointer-events:none;}
+#persist-badge.show{display:block;}
+#persist-badge.panel-open{right:274px;}
+
+/* LEGEND */
+#legend{position:absolute;bottom:48px;left:12px;display:none;flex-direction:column;gap:5px;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:10px 12px;z-index:20;}
+#legend.show{display:flex;}
+.lg-title{font-size:9px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:2px;}
+.lg-row{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--t2);}
+.lg-line{width:22px;height:2px;border-radius:1px;}
+.lg-dot{width:9px;height:9px;border-radius:2px;}
+
+/* FOCUS hint */
+#focus-hint{position:absolute;bottom:12px;left:12px;background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:5px 10px;font-size:11px;color:var(--t3);display:none;z-index:20;pointer-events:none;}
+#focus-hint.show{display:block;}
+
+/* RIGHT-CLICK CONTEXT MENU */
+#ctx-menu{
+  position:fixed;
+  background:var(--panel);
+  border:1px solid var(--border2);
+  border-radius:6px;
+  padding:4px;
+  z-index:200;
+  display:none;
+  min-width:180px;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+#ctx-menu.show{display:block;}
+.ctx-item{
+  display:flex;align-items:center;gap:8px;
+  padding:6px 10px;border-radius:4px;
+  font-size:12px;color:var(--t2);
+  cursor:pointer;transition:all .1s;
+}
+.ctx-item:hover{background:var(--elevated);color:var(--t1);}
+.ctx-item.danger:hover{background:rgba(248,81,73,.1);color:var(--red);}
+.ctx-sep{height:1px;background:var(--border);margin:3px 4px;}
+.ctx-icon{font-size:13px;width:16px;text-align:center;flex-shrink:0;}
+
+/* DEP PICKER modal */
+#dep-modal{
+  position:fixed;inset:0;background:rgba(0,0,0,.6);
+  display:none;align-items:center;justify-content:center;z-index:300;
+}
+#dep-modal.show{display:flex;}
+#dep-box{
+  background:var(--panel);border:1px solid var(--border2);
+  border-radius:8px;padding:18px;width:300px;
+  box-shadow:0 16px 48px rgba(0,0,0,.6);
+}
+.dep-box-title{font-weight:700;font-size:13px;color:var(--t1);margin-bottom:12px;}
+#dep-search{width:100%;background:var(--card);border:1px solid var(--border);border-radius:5px;padding:6px 10px;font-size:12px;color:var(--t1);outline:none;font-family:inherit;margin-bottom:8px;}
+#dep-search:focus{border-color:var(--blue);}
+#dep-list{max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;}
+.dep-opt{padding:6px 10px;border-radius:4px;font-size:12px;color:var(--t2);cursor:pointer;display:flex;align-items:center;gap:8px;}
+.dep-opt:hover{background:var(--elevated);color:var(--t1);}
+.dep-opt.active{background:rgba(63,185,80,.1);color:var(--green);}
+.dep-opt .dep-opt-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.dep-modal-footer{margin-top:12px;display:flex;gap:6px;justify-content:flex-end;}
+.dep-modal-footer .btn-cancel{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:5px 14px;font-size:12px;color:var(--t2);cursor:pointer;font-family:inherit;}
+.dep-modal-footer .btn-cancel:hover{color:var(--t1);}
+
+::-webkit-scrollbar{width:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <span class="logo">Infra Viz <span>/ YAML → Architecture</span></span>
+  <div class="stat-grp">
+    <div class="stat"><div class="sd" style="background:var(--blue)"></div>Groups <b id="sg">—</b></div>
+    <div class="stat"><div class="sd" style="background:var(--t2)"></div>Hosts <b id="sh">—</b></div>
+    <div class="stat"><div class="sd" style="background:var(--green)"></div>Services <b id="ss">—</b></div>
+    <div class="stat"><div class="sd" style="background:var(--yellow)"></div>Installs <b id="si">—</b></div>
+  </div>
+  <div class="actions">
+    <div id="search-wrap">
+      <span class="si">⌕</span>
+      <input id="search" type="text" placeholder="Search  ⌘K" oninput="onSearch(this.value)" onkeydown="searchKey(event)">
+      <div id="search-results"></div>
+    </div>
+    <button class="btn" onclick="doSnap()">⊞ Snap</button>
+    <button class="btn" onclick="doExport()">↓ PNG</button>
+    <div class="btn-sep"></div>
+    <button class="btn btn-share" onclick="shareURL()" title="Copy shareable link to clipboard">⎘ Share</button>
+    <button class="btn" onclick="exportSession()" title="Download full session as JSON">↓ Session</button>
+    <label class="btn" title="Restore a saved session JSON">↑ Load<input type="file" accept=".json" style="display:none" onchange="importSession(this)"></label>
+    <div class="btn-sep"></div>
+    <button class="btn btn-danger" onclick="clearAll()">Clear</button>
+  </div>
+</div>
+
+<!-- SHARE TOAST -->
+<div id="share-toast">🔗 Link copied to clipboard</div>
+<div class="layout">
+
+  <div id="left">
+    <div class="phead">
+      <span class="phead-title">Input</span>
+      <span class="phead-hint">ctrl+enter to run</span>
+    </div>
+
+    <!-- DROP ZONE with folder support -->
+    <div id="dropzone">
+      <input type="file" id="file-input" multiple accept=".yml,.yaml" onchange="handleFiles(this.files)">
+      <div class="dz-main">Drop files or folders here</div>
+      <div class="dz-sub">inventory · playbooks · group_vars · host_vars</div>
+      <div class="dz-or">— or —</div>
+      <div class="dz-folder-btn">
+        📁 Select Folder
+        <input type="file" id="folder-input" webkitdirectory multiple accept=".yml,.yaml" onchange="handleFiles(this.files)">
+      </div>
+    </div>
+
+    <div id="file-list"></div>
+    <div id="err"></div>
+
+    <div class="tabs">
+      <div class="tab on" id="t-edit"  onclick="switchTab('edit')">Editor</div>
+      <div class="tab"    id="t-files" onclick="switchTab('files')">Files <span id="fcnt"></span></div>
+    </div>
+
+    <textarea id="editor" spellcheck="false"
+placeholder="# paste ansible inventory yaml
+# — or drop files / folder above
+
+all:
+  children:
+    webservers:
+      hosts:
+        web01:
+          ansible_host: 10.0.0.10
+          services: [nginx, php-fpm]
+          install: [nginx, php8.1-fpm]
+          depends_on: [db01]
+    databases:
+      hosts:
+        db01:
+          ansible_host: 10.0.0.20
+          services: [postgresql]
+          install: [postgresql-15]"></textarea>
+
+    <div id="examples">
+      <span class="ex" onclick="loadEx('web')">web stack</span>
+      <span class="ex" onclick="loadEx('soc')">SOC lab</span>
+      <span class="ex" onclick="loadEx('k8s')">k8s cluster</span>
+      <span class="ex" onclick="loadEx('hybrid')">hybrid cloud</span>
+    </div>
+
+    <div id="pfooter">
+      <button id="go-btn" onclick="go()">▶  VISUALIZE</button>
+    </div>
+    <div class="rh" id="rh"></div>
+  </div>
+
+  <div id="carea">
+    <canvas id="c"></canvas>
+
+    <div id="empty">
+      <div class="et">Paste YAML or drop your Ansible folder</div>
+      <div class="es">groups · hosts · services · depends_on</div>
+    </div>
+
+    <div id="ctoolbar">
+      <button class="tb on" id="f-all"    onclick="setFilter('all')">All</button>
+      <div class="tsep"></div>
+      <button class="tb"    id="f-groups" onclick="setFilter('groups')">Groups</button>
+      <button class="tb"    id="f-hosts"  onclick="setFilter('hosts')">Hosts</button>
+      <div class="tsep"></div>
+      <button class="tb" onclick="doSnap()">⊞ Snap</button>
+      <button class="tb" onclick="scatter()">⊠ Scatter</button>
+    </div>
+
+    <div id="gfilter">
+      <div class="gf-title">Groups</div>
+      <div id="gchips"></div>
+    </div>
+
+    <!-- PERSISTENT DETAIL PANEL -->
+    <div id="detail">
+      <div id="detail-header">
+        <div class="dh-top">
+          <div class="d-name" id="d-name"></div>
+          <span class="d-close" onclick="closeDetail()">✕</span>
+        </div>
+        <div class="d-meta" id="d-meta"></div>
+      </div>
+      <div id="detail-body">
+        <div class="d-sec">Services</div>
+        <div class="d-tags" id="d-svcs"></div>
+        <div class="d-sec">Required Installs</div>
+        <div class="d-tags" id="d-inst"></div>
+        <div class="d-sec">Depends On</div>
+        <div id="d-deps"></div>
+        <div class="d-sec">Depended On By</div>
+        <div id="d-rdeps"></div>
+        <div class="d-sec">Variables</div>
+        <div class="d-tags" id="d-vars"></div>
+      </div>
+      <div id="detail-note">
+        <div class="d-sec" style="margin-top:0;margin-bottom:6px;">Notes</div>
+        <textarea id="note-input" placeholder="Add notes about this host…" oninput="saveNote()"></textarea>
+      </div>
+    </div>
+
+    <div id="zbar">
+      <button class="zb" onclick="zoom(-0.15)">−</button>
+      <span id="zlbl">100%</span>
+      <button class="zb" onclick="zoom(0.15)">+</button>
+      <button class="zb" onclick="resetZoom()">⊙</button>
+    </div>
+
+    <div id="focus-hint">Hover to focus · Click to inspect · Right-click to edit · Esc to clear</div>
+    <div id="persist-badge">✓ Layout saved</div>
+
+  <!-- RIGHT-CLICK CONTEXT MENU -->
+  <div id="ctx-menu">
+    <div class="ctx-item" id="ctx-inspect"><span class="ctx-icon">🔍</span>Inspect</div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item" id="ctx-add-dep"><span class="ctx-icon">→</span>Add depends_on…</div>
+    <div class="ctx-item danger" id="ctx-rm-dep"><span class="ctx-icon">✕</span>Remove dependency…</div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item danger" id="ctx-del-node"><span class="ctx-icon">🗑</span>Remove from graph</div>
+  </div>
+
+  <!-- DEP PICKER MODAL -->
+  <div id="dep-modal">
+    <div id="dep-box">
+      <div class="dep-box-title" id="dep-modal-title">Add depends_on</div>
+      <input id="dep-search" placeholder="Filter hosts…" oninput="filterDepList(this.value)">
+      <div id="dep-list"></div>
+      <div class="dep-modal-footer">
+        <button class="btn-cancel" onclick="closeDepModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+    <div id="legend">
+      <div class="lg-title">Legend</div>
+      <div class="lg-row"><div class="lg-dot" style="background:var(--t2);border-radius:50%"></div>Group</div>
+      <div class="lg-row"><div class="lg-dot" style="background:var(--t2);border-radius:50%;width:7px;height:7px"></div>Host</div>
+      <div class="lg-row"><div class="lg-line" style="background:rgba(155,173,196,.3)"></div>Membership</div>
+      <div class="lg-row"><div class="lg-line" style="background:var(--green)"></div>depends_on →</div>
+      <div class="lg-row"><div class="lg-dot" style="background:var(--green);border-radius:50%"></div>Services</div>
+      <div class="lg-row"><div class="lg-dot" style="background:var(--yellow);border-radius:50%"></div>Installs</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════
+// EXAMPLES
+// ═══════════════════════════════════════
+const EX={
+web:`all:
+  children:
+    perimeter:
+      hosts:
+        lb01:
+          ansible_host: 10.0.0.5
+          services: [haproxy, keepalived]
+          install: [haproxy, keepalived]
+    webservers:
+      hosts:
+        web01:
+          ansible_host: 10.0.1.10
+          services: [nginx, php-fpm, redis-client]
+          install: [nginx, php8.1-fpm, redis]
+          depends_on: [db01, redis01]
+        web02:
+          ansible_host: 10.0.1.11
+          services: [nginx, php-fpm]
+          install: [nginx, php8.1-fpm]
+          depends_on: [db01]
+    databases:
+      hosts:
+        db01:
+          ansible_host: 10.0.2.10
+          services: [postgresql, pgbouncer]
+          install: [postgresql-15, pgbouncer, python3-psycopg2]
+          role: primary
+        db02:
+          ansible_host: 10.0.2.11
+          services: [postgresql]
+          install: [postgresql-15]
+          role: replica
+          depends_on: [db01]
+    cache:
+      hosts:
+        redis01:
+          ansible_host: 10.0.3.10
+          services: [redis-server, redis-sentinel]
+          install: [redis-server, redis-sentinel]
+    monitoring:
+      hosts:
+        mon01:
+          ansible_host: 10.0.4.10
+          services: [prometheus, grafana, alertmanager]
+          install: [prometheus, grafana, alertmanager]
+          depends_on: [web01, web02, db01]`,
+soc:`all:
+  children:
+    perimeter:
+      hosts:
+        fw01:
+          ansible_host: 192.168.0.1
+          services: [iptables, fail2ban]
+          install: [iptables-persistent, fail2ban, ufw]
+    detection:
+      hosts:
+        ids01:
+          ansible_host: 192.168.1.10
+          services: [suricata, zeek]
+          install: [suricata, zeek]
+          mode: mirror-port
+          depends_on: [fw01]
+    siem:
+      hosts:
+        elk01:
+          ansible_host: 192.168.2.10
+          services: [elasticsearch, logstash, kibana]
+          install: [elasticsearch, logstash, kibana, filebeat]
+          ram_gb: 16
+          depends_on: [ids01]
+    endpoints:
+      hosts:
+        victim01:
+          ansible_host: 192.168.3.10
+          services: [filebeat, auditd]
+          install: [filebeat, auditd]
+          depends_on: [elk01]
+        victim02:
+          ansible_host: 192.168.3.11
+          services: [filebeat, auditd]
+          install: [filebeat, auditd]
+          depends_on: [elk01]
+    response:
+      hosts:
+        soar01:
+          ansible_host: 192.168.4.10
+          services: [cortex-xsoar, docker]
+          install: [docker, docker-compose]
+          depends_on: [elk01]`,
+k8s:`all:
+  children:
+    control_plane:
+      hosts:
+        master01:
+          ansible_host: 10.10.0.10
+          services: [kube-apiserver, etcd, kube-scheduler, kube-controller-manager]
+          install: [kubeadm, kubelet, kubectl, containerd]
+    workers:
+      hosts:
+        worker01:
+          ansible_host: 10.10.1.10
+          services: [kubelet, kube-proxy, containerd]
+          install: [kubeadm, kubelet, containerd]
+          depends_on: [master01]
+        worker02:
+          ansible_host: 10.10.1.11
+          services: [kubelet, kube-proxy, containerd]
+          install: [kubeadm, kubelet, containerd]
+          depends_on: [master01]
+        worker03:
+          ansible_host: 10.10.1.12
+          services: [kubelet, kube-proxy, containerd]
+          install: [kubeadm, kubelet, containerd]
+          depends_on: [master01]
+    ingress:
+      hosts:
+        ingress01:
+          ansible_host: 10.10.0.20
+          services: [nginx-ingress, cert-manager]
+          install: [helm, nginx-ingress, cert-manager]
+          depends_on: [master01]
+    storage:
+      hosts:
+        nfs01:
+          ansible_host: 10.10.2.10
+          services: [nfs-server, rpcbind]
+          install: [nfs-kernel-server, rpcbind]
+    registry:
+      hosts:
+        registry01:
+          ansible_host: 10.10.3.10
+          services: [harbor-core, harbor-registry, harbor-db]
+          install: [docker, docker-compose, harbor]
+          depends_on: [master01]`,
+hybrid:`all:
+  children:
+    dmz:
+      hosts:
+        bastion01:
+          ansible_host: 203.0.113.10
+          services: [sshd, fail2ban, nginx]
+          install: [openssh-server, fail2ban, nginx, certbot]
+    internal_app:
+      hosts:
+        app01:
+          ansible_host: 192.168.10.20
+          services: [nodejs, pm2, filebeat]
+          install: [nodejs, npm, pm2, filebeat]
+          depends_on: [db01, redis01, bastion01]
+        app02:
+          ansible_host: 192.168.10.21
+          services: [nodejs, pm2]
+          install: [nodejs, npm, pm2]
+          depends_on: [db01]
+    internal_data:
+      hosts:
+        db01:
+          ansible_host: 192.168.10.30
+          services: [postgresql, pgbouncer]
+          install: [postgresql-15, pgbouncer]
+        redis01:
+          ansible_host: 192.168.10.31
+          services: [redis-server, redis-sentinel]
+          install: [redis-server]
+    cloud_gcp:
+      hosts:
+        cloud-run:
+          ansible_host: gcp.run.internal
+          services: [cloud-run, cloud-armor]
+          install: [gcloud-sdk, docker]
+          provider: gcp
+          depends_on: [app01]
+    vpn:
+      hosts:
+        vpn-gw:
+          ansible_host: 192.168.1.1
+          services: [strongswan, xl2tpd]
+          install: [strongswan, xl2tpd, ipsec-tools]`
+};
+
+// ═══════════════════════════════════════
+// COLORS
+// ═══════════════════════════════════════
+const TIER_COLORS={
+  perimeter:'#F85149',dmz:'#F85149',firewall:'#F85149',bastion:'#F85149',
+  webservers:'#58A6FF',web:'#58A6FF',app:'#58A6FF',internal_app:'#58A6FF',frontend:'#58A6FF',ingress:'#58A6FF',control_plane:'#58A6FF',
+  databases:'#3FB950',db:'#3FB950',data:'#3FB950',internal_data:'#3FB950',storage:'#3FB950',workers:'#3FB950',registry:'#3FB950',
+  cache:'#39C5CF',redis:'#39C5CF',
+  monitoring:'#E8852A',siem:'#E8852A',detection:'#E8852A',response:'#E8852A',endpoints:'#E8852A',
+  cloud:'#BC8CFF',cloud_gcp:'#BC8CFF',cloud_aws:'#BC8CFF',cloud_azure:'#BC8CFF',
+  vpn:'#D29922',tunnel:'#D29922',
+};
+const FALLBACK=['#58A6FF','#3FB950','#E8852A','#BC8CFF','#39C5CF','#D29922','#F85149','#79C0FF','#56D364','#FFA657'];
+let cidx=0,cmap={};
+function gc(n){const l=n.toLowerCase();for(const[k,v]of Object.entries(TIER_COLORS))if(l.includes(k))return v;if(!cmap[n])cmap[n]=FALLBACK[cidx++%FALLBACK.length];return cmap[n];}
+const TIER_ORDER={perimeter:0,dmz:0,firewall:0,bastion:0,vpn:0,webservers:1,web:1,app:1,internal_app:1,frontend:1,ingress:1,control_plane:1,databases:2,db:2,data:2,internal_data:2,cache:2,storage:2,workers:2,registry:2,monitoring:3,siem:3,detection:3,response:3,cloud:3,cloud_gcp:3,cloud_aws:3,cloud_azure:3,endpoints:3};
+function tier(n){const l=n.toLowerCase();for(const[k,v]of Object.entries(TIER_ORDER))if(l.includes(k))return v;return 1;}
+function hexRgb(h){return{r:parseInt(h.slice(1,3),16),g:parseInt(h.slice(3,5),16),b:parseInt(h.slice(5,7),16)};}
+
+// ═══════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════
+let nodes=[],links=[],files=[];
+let dragging=null,dragOX=0,dragOY=0;
+let hovered=null,selected=null;
+let zScale=1,pX=0,pY=0;
+let panning=false,panSX=0,panSY=0,panPX=0,panPY=0;
+let snapping=false,filterMode='all',visGroups=new Set();
+let parsedData=null;
+let notes={};                    // name → string  (persists across re-parse)
+let savedPositions={};           // name → {x,y}   (persists across re-parse)
+let isFirstParse=true;
+let physicsStable=false;         // skip physics when settled
+let framesSinceMove=0;
+
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+
+// ═══════════════════════════════════════
+// LOCAL STORAGE PERSISTENCE
+// ═══════════════════════════════════════
+const LS_KEY='infraviz_session';
+
+function saveSession(){
+  try{
+    const session={
+      yaml: document.getElementById('editor').value,
+      positions: savedPositions,
+      notes,
+      zScale, pX, pY,
+      ts: Date.now()
+    };
+    localStorage.setItem(LS_KEY, JSON.stringify(session));
+  }catch(e){/* quota exceeded — silent fail */}
+}
+
+function loadSession(){
+  try{
+    const raw=localStorage.getItem(LS_KEY);
+    if(!raw)return;
+    const s=JSON.parse(raw);
+    if(s.yaml){document.getElementById('editor').value=s.yaml;}
+    if(s.positions) savedPositions=s.positions;
+    if(s.notes) notes=s.notes;
+    if(s.zScale) zScale=s.zScale;
+    if(s.pX!=null) pX=s.pX;
+    if(s.pY!=null) pY=s.pY;
+    document.getElementById('zlbl').textContent=Math.round(zScale*100)+'%';
+    // Auto-parse if yaml present
+    if(s.yaml&&s.yaml.trim()){
+      isFirstParse=false; // don't snap — restore positions
+      go();
+    }
+  }catch(e){console.warn('Session restore failed',e);}
+}
+
+// Save on any meaningful change — debounced
+let saveTimer=null;
+function queueSave(){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(saveSession,800);
+}
+
+// ═══════════════════════════════════════
+// CANVAS EFFECTIVE WIDTH (accounts for detail panel)
+// ═══════════════════════════════════════
+function canvasW(){
+  const det=document.getElementById('detail');
+  return canvas.width - (det.classList.contains('show') ? 262 : 0);
+}
+function canvasCX(){return canvasW()/2;}
+
+// ═══════════════════════════════════════
+// FILES
+// ═══════════════════════════════════════
+function handleFiles(fl){
+  const SKIP=['.DS_Store','__MACOSX'];
+  Array.from(fl).forEach(f=>{
+    if(SKIP.some(s=>f.name.includes(s)))return;
+    if(!f.name.match(/\.ya?ml$/i))return;
+    const r=new FileReader();
+    r.onload=e=>{
+      const t=detectType(f.name,f.webkitRelativePath||f.name,e.target.result);
+      // Deduplicate by name+path
+      const key=(f.webkitRelativePath||f.name);
+      if(!files.find(x=>x.key===key))
+        files.push({name:f.name,path:f.webkitRelativePath||f.name,key,content:e.target.result,type:t});
+      renderFiles();
+    };
+    r.readAsText(f);
+  });
+}
+
+function detectType(name,path,content){
+  if(path.includes('group_vars')||path.includes('host_vars'))return'vars';
+  if(content.includes('- hosts:')||content.includes('tasks:'))return'play';
+  return'inv';
+}
+
+function renderFiles(){
+  document.getElementById('file-list').innerHTML=files.map((f,i)=>`
+    <div class="file-item">
+      <span class="fi-name" title="${f.path}">${f.path||f.name}</span>
+      <span class="fi-badge fi-${f.type}">${f.type}</span>
+      <span class="fi-rm" onclick="rmFile(${i})">✕</span>
+    </div>`).join('');
+  document.getElementById('fcnt').textContent=files.length?`(${files.length})`:'';
+}
+function rmFile(i){files.splice(i,1);renderFiles();}
+
+// Folder drag-drop
+const dz=document.getElementById('dropzone');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over');});
+dz.addEventListener('dragleave',()=>dz.classList.remove('over'));
+dz.addEventListener('drop',async e=>{
+  e.preventDefault();dz.classList.remove('over');
+  const items=Array.from(e.dataTransfer.items||[]);
+  // Try DataTransferItem API first (supports folders)
+  if(items.length&&items[0].webkitGetAsEntry){
+    for(const item of items){
+      const entry=item.webkitGetAsEntry();
+      if(entry) await readEntry(entry);
+    }
+  } else {
+    handleFiles(e.dataTransfer.files);
+  }
+});
+
+async function readEntry(entry){
+  if(entry.isFile){
+    if(!entry.name.match(/\.ya?ml$/i))return;
+    await new Promise(res=>entry.file(f=>{handleFiles([f]);res();}));
+  } else if(entry.isDirectory){
+    const reader=entry.createReader();
+    await new Promise(res=>reader.readEntries(async entries=>{
+      for(const e of entries) await readEntry(e);
+      res();
+    }));
+  }
+}
+
+// ═══════════════════════════════════════
+// YAML PARSE
+// ═══════════════════════════════════════
+function mergeFiles(){
+  const m={all:{children:{},vars:{}}};
+  // Sort: inventory first, then vars
+  const sorted=[...files.filter(f=>f.type==='inv'),...files.filter(f=>f.type==='vars'),...files.filter(f=>f.type==='play')];
+  sorted.forEach(f=>{
+    try{
+      const d=jsyaml.load(f.content);
+      if(!d)return;
+      if(f.type==='inv'){
+        if(d.all){
+          if(d.all.vars)Object.assign(m.all.vars,d.all.vars);
+          if(d.all.children)deepMerge(m.all.children,d.all.children);
+          if(d.all.hosts)m.all.hosts=Object.assign(m.all.hosts||{},d.all.hosts);
+        }else Object.assign(m.all.children,d);
+      }else if(f.type==='vars'){
+        // group_vars/webservers.yml or host_vars/web01.yml
+        const parts=f.path.split('/');
+        const isHost=f.path.includes('host_vars');
+        const gname=parts[parts.length-1].replace(/\.ya?ml$/,'');
+        if(isHost){
+          // Find host in all groups and merge vars
+          for(const g of Object.values(m.all.children||{})){
+            if(g.hosts&&g.hosts[gname]) Object.assign(g.hosts[gname],d);
+          }
+        }else{
+          if(!m.all.children[gname])m.all.children[gname]={};
+          m.all.children[gname].vars=Object.assign(m.all.children[gname].vars||{},d);
+        }
+      }
+    }catch(e){console.warn(f.path,e);}
+  });
+  return m;
+}
+
+function deepMerge(target,source){
+  for(const k of Object.keys(source)){
+    if(target[k]&&typeof target[k]==='object'&&typeof source[k]==='object') deepMerge(target[k],source[k]);
+    else target[k]=source[k];
+  }
+}
+
+function extract(doc){
+  const r={groups:[],hosts:[],deps:[]};
+  function walk(node,parent,depth){
+    if(!node||typeof node!=='object')return;
+    if(node.children)for(const[name,data]of Object.entries(node.children)){
+      if(!r.groups.find(g=>g.name===name))r.groups.push({name,parent,depth,color:gc(name)});
+      walk(data,name,depth+1);
+    }
+    if(node.hosts)for(const[hname,hdata]of Object.entries(node.hosts)){
+      r.hosts.push(bh(hname,hdata,parent));
+      if(hdata?.depends_on){const deps=Array.isArray(hdata.depends_on)?hdata.depends_on:[hdata.depends_on];deps.forEach(d=>r.deps.push({from:hname,to:d}));}
+    }
+  }
+  function bh(name,data,group){
+    const vars={};
+    if(data)for(const[k,v]of Object.entries(data))if(!['ansible_host','services','install','depends_on'].includes(k))vars[k]=v;
+    return{name,group:group||'ungrouped',ip:data?.ansible_host||'',services:toArr(data?.services),install:toArr(data?.install),vars};
+  }
+  if(doc?.all)walk(doc.all,'all',0);
+  else if(Array.isArray(doc)){doc.forEach(play=>{if(!play?.hosts)return;const g=play.hosts;if(!r.groups.find(x=>x.name===g))r.groups.push({name:g,parent:'all',depth:0,color:gc(g)});r.hosts.push({name:g+'-play',group:g,ip:'',services:[...(play.roles||[]).map(x=>typeof x==='string'?x:x?.role).filter(Boolean),...(play.tasks||[]).map(t=>t?.name).filter(Boolean).slice(0,3)],install:[],vars:{play:play.name||''}});});}
+  else{for(const[k,v]of Object.entries(doc||{}))if(typeof v==='object'&&v!==null){r.groups.push({name:k,parent:'all',depth:0,color:gc(k)});if(v.hosts)for(const[hn,hd]of Object.entries(v.hosts))r.hosts.push(bh(hn,hd,k));}}
+  return r;
+}
+function toArr(v){if(!v)return[];if(Array.isArray(v))return v.map(String);if(typeof v==='string')return v.split(',').map(s=>s.trim());return[];}
+
+function go(){
+  const e=document.getElementById('err');e.classList.remove('on');
+  let doc;
+  try{doc=files.length>0?mergeFiles():jsyaml.load(document.getElementById('editor').value.trim());}
+  catch(err){e.textContent='YAML error: '+err.message;e.classList.add('on');return;}
+  if(!doc){e.textContent='Empty input.';e.classList.add('on');return;}
+  const data=extract(doc);
+  if(!data.groups.length&&!data.hosts.length){e.textContent='No groups or hosts found.';e.classList.add('on');return;}
+
+  // ── SAVE positions before rebuild ──
+  nodes.forEach(n=>{savedPositions[n.name]={x:n.x,y:n.y};});
+
+  parsedData=data;
+  buildGraph(data);
+  updateStats(data);
+  buildFilter(data);
+
+  document.getElementById('empty').classList.add('gone');
+  ['ctoolbar','gfilter','zbar','focus-hint','legend'].forEach(id=>document.getElementById(id).classList.add('show'));
+
+  if(isFirstParse){
+    isFirstParse=false;
+    resetZoom();
+    setTimeout(doSnap,400);
+  } else {
+    // Re-parse: restore positions, show saved badge
+    restorePositions();
+    showPersistBadge();
+  }
+}
+
+// ═══════════════════════════════════════
+// GRAPH BUILD
+// ═══════════════════════════════════════
+function buildGraph(data){
+  nodes=[];links=[];resize();
+  const W=canvasW(),H=canvas.height,cx=W/2,cy=H/2;
+  const gMap={},hMap={};let id=0;
+
+  data.groups.forEach((g,i)=>{
+    const a=(i/Math.max(data.groups.length,1))*Math.PI*2,r=Math.min(W,H)*.25;
+    // Use saved position if available, else random ring
+    const saved=savedPositions[g.name];
+    const n={id:id++,kind:'group',name:g.name,group:g.name,color:g.color,R:30,
+      x:saved?saved.x:cx+Math.cos(a)*r+(Math.random()-.5)*50,
+      y:saved?saved.y:cy+Math.sin(a)*r+(Math.random()-.5)*50,
+      vx:0,vy:0,services:[],install:[],ip:'',vars:{}};
+    nodes.push(n);gMap[g.name]=n;
+  });
+
+  data.hosts.forEach(h=>{
+    const grp=gMap[h.group];
+    const saved=savedPositions[h.name];
+    const n={id:id++,kind:'host',name:h.name,group:h.group,
+      color:gMap[h.group]?.color||'#9BADC4',R:16,
+      x:saved?saved.x:(grp?.x||cx)+(Math.random()-.5)*140,
+      y:saved?saved.y:(grp?.y||cy)+(Math.random()-.5)*140,
+      vx:0,vy:0,ip:h.ip,services:h.services,install:h.install,vars:h.vars};
+    nodes.push(n);hMap[h.name]=n;
+  });
+
+  data.hosts.forEach(h=>{const gn=gMap[h.group],hn=hMap[h.name];if(gn&&hn)links.push({a:gn.id,b:hn.id,type:'member',len:110});});
+  data.groups.forEach(g=>{if(g.parent&&gMap[g.parent]&&gMap[g.name])links.push({a:gMap[g.parent].id,b:gMap[g.name].id,type:'parent',len:190});});
+  data.deps.forEach(dep=>{const from=hMap[dep.from],to=hMap[dep.to];if(from&&to)links.push({a:from.id,b:to.id,type:'dep',len:170});});
+
+  visGroups=new Set(data.groups.map(g=>g.name));
+}
+
+function restorePositions(){
+  // Nodes that had saved positions are already placed — just zero velocity
+  nodes.forEach(n=>{
+    if(savedPositions[n.name]){n.vx=0;n.vy=0;}
+  });
+}
+
+function showPersistBadge(){
+  const b=document.getElementById('persist-badge');
+  b.classList.add('show');
+  setTimeout(()=>b.classList.remove('show'),2000);
+}
+
+function updateStats(data){
+  document.getElementById('sg').textContent=data.groups.length;
+  document.getElementById('sh').textContent=data.hosts.length;
+  document.getElementById('ss').textContent=data.hosts.reduce((a,h)=>a+h.services.length,0);
+  document.getElementById('si').textContent=data.hosts.reduce((a,h)=>a+h.install.length,0);
+}
+
+function buildFilter(data){
+  document.getElementById('gchips').innerHTML=data.groups.map(g=>`
+    <div class="gchip on" id="gc-${g.name}" onclick="toggleGroup('${g.name}')">
+      <div class="gdot" style="background:${g.color}"></div>${g.name}
+    </div>`).join('');
+}
+
+// ═══════════════════════════════════════
+// SNAP — topology aware
+// ═══════════════════════════════════════
+function doSnap(){
+  if(!nodes.length)return;snapping=true;resize();
+  const W=canvasW(),H=canvas.height;
+  const groups=nodes.filter(n=>n.kind==='group'),hosts=nodes.filter(n=>n.kind==='host');
+  const tiers={};groups.forEach(g=>{const t=tier(g.name);if(!tiers[t])tiers[t]=[];tiers[t].push(g);});
+  const tkeys=Object.keys(tiers).map(Number).sort(),numT=Math.max(tkeys.length,1),colW=(W-80)/numT;
+  tkeys.forEach((t,ti)=>tiers[t].forEach((g,gi)=>{g._tx=60+ti*colW+colW/2;g._ty=60+(gi+1)*(H-120)/(tiers[t].length+1);}));
+  const gMap={};groups.forEach(g=>gMap[g.name]=g);
+  hosts.forEach(h=>{
+    const grp=gMap[h.group];if(!grp){h._tx=W/2;h._ty=H/2;return;}
+    const sibs=hosts.filter(x=>x.group===h.group),idx=sibs.indexOf(h),cnt=sibs.length;
+    const r=65+cnt*10,a=(idx/Math.max(cnt,1))*Math.PI*2-Math.PI/2;
+    h._tx=Math.max(30,Math.min(W-30,(grp._tx||grp.x)+Math.cos(a)*r));
+    h._ty=Math.max(30,Math.min(H-30,(grp._ty||grp.y)+Math.sin(a)*r+48));
+  });
+  // Save snapped positions immediately
+  nodes.forEach(n=>{if(n._tx!==undefined)savedPositions[n.name]={x:n._tx,y:n._ty};});
+  let step=0;
+  function anim(){step++;let done=true;
+    nodes.forEach(n=>{if(n._tx===undefined)return;const dx=n._tx-n.x,dy=n._ty-n.y;n.x+=dx*.15;n.y+=dy*.15;n.vx=0;n.vy=0;if(Math.abs(dx)>.5||Math.abs(dy)>.5)done=false;});
+    if(!done&&step<60)requestAnimationFrame(anim);else{snapping=false;}}
+  requestAnimationFrame(anim);
+}
+function scatter(){resize();nodes.forEach(n=>{n.vx=(Math.random()-.5)*8;n.vy=(Math.random()-.5)*8;n._tx=undefined;});physicsStable=false;framesSinceMove=0;}
+
+// ═══════════════════════════════════════
+// PHYSICS — with stability detection
+// ═══════════════════════════════════════
+function sim(){
+  if(snapping)return;
+  if(physicsStable&&!dragging)return; // skip when settled
+
+  let totalV=0;
+  for(let i=0;i<nodes.length;i++){
+    const ni=nodes[i];if(!vis(ni))continue;
+    let fx=0,fy=0;
+    for(let j=0;j<nodes.length;j++){if(i===j)continue;const nj=nodes[j];if(!vis(nj))continue;const dx=ni.x-nj.x,dy=ni.y-nj.y,d=Math.sqrt(dx*dx+dy*dy)||1;if(d<(ni.R+nj.R+25)*4){fx+=dx/d*(5500/(d*d));fy+=dy/d*(5500/(d*d));}}
+    for(const lk of links){let oi=-1;if(lk.a===ni.id)oi=nodes.findIndex(n=>n.id===lk.b);else if(lk.b===ni.id)oi=nodes.findIndex(n=>n.id===lk.a);if(oi<0||!vis(nodes[oi]))continue;const dx=nodes[oi].x-ni.x,dy=nodes[oi].y-ni.y,d=Math.sqrt(dx*dx+dy*dy)||1;const s=(d-(lk.len||140))*.025;fx+=dx/d*s;fy+=dy/d*s;}
+    fx+=(canvasCX()-ni.x)*.002;fy+=(canvas.height/2-ni.y)*.002;
+    ni.vx=(ni.vx+fx*.016)*.82;ni.vy=(ni.vy+fy*.016)*.82;
+    if(dragging===ni)continue;
+    ni.x+=ni.vx;ni.y+=ni.vy;
+    const p=ni.R+6;
+    ni.x=Math.max(p,Math.min(canvasW()-p,ni.x));
+    ni.y=Math.max(p,Math.min(canvas.height-p,ni.y));
+    savedPositions[ni.name]={x:ni.x,y:ni.y};
+    totalV+=Math.abs(ni.vx)+Math.abs(ni.vy);
+  }
+
+  // Mark stable when all nodes barely moving
+  if(totalV<0.4&&!dragging){
+    framesSinceMove++;
+    if(framesSinceMove>30){physicsStable=true;queueSave();}
+  } else {
+    framesSinceMove=0;
+    physicsStable=false;
+  }
+}
+
+// ═══════════════════════════════════════
+// FOCUS
+// ═══════════════════════════════════════
+function getConnected(n){
+  const ids=new Set([n.id]);
+  links.forEach(lk=>{if(lk.a===n.id)ids.add(lk.b);if(lk.b===n.id)ids.add(lk.a);});
+  if(n.kind==='host'){const grp=nodes.find(x=>x.kind==='group'&&x.name===n.group);if(grp)ids.add(grp.id);}
+  if(n.kind==='group')nodes.filter(x=>x.kind==='host'&&x.group===n.name).forEach(x=>ids.add(x.id));
+  return ids;
+}
+function nodeAlpha(n){const f=hovered||selected;if(!f)return 1;return getConnected(f).has(n.id)?1:.1;}
+function linkAlpha(lk,base){const f=hovered||selected;if(!f)return base;const c=getConnected(f);return(c.has(lk.a)&&c.has(lk.b))?base:.03;}
+
+function vis(n){
+  if(filterMode==='groups'&&n.kind==='host')return false;
+  if(filterMode==='hosts'&&n.kind==='group')return false;
+  if(n.kind==='host'&&!visGroups.has(n.group))return false;
+  if(n.kind==='group'&&!visGroups.has(n.name))return false;
+  return true;
+}
+function setFilter(m){filterMode=m;['all','groups','hosts'].forEach(x=>document.getElementById('f-'+x)?.classList.toggle('on',x===m));}
+function toggleGroup(name){if(visGroups.has(name))visGroups.delete(name);else visGroups.add(name);document.getElementById('gc-'+name)?.classList.toggle('on',visGroups.has(name));}
+
+// ═══════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════
+function toS(wx,wy){return{x:wx*zScale+pX,y:wy*zScale+pY};}
+function toW(sx,sy){return{x:(sx-pX)/zScale,y:(sy-pY)/zScale};}
+
+function drawGrid(){
+  const gs=60*zScale,ox=pX%gs,oy=pY%gs;
+  ctx.strokeStyle='#161B22';ctx.lineWidth=1;
+  for(let x=ox;x<canvas.width;x+=gs){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,canvas.height);ctx.stroke();}
+  for(let y=oy;y<canvas.height;y+=gs){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvas.width,y);ctx.stroke();}
+}
+
+function drawTierSep(){
+  if(!parsedData||parsedData.groups.length<2)return;
+  const groups=nodes.filter(n=>n.kind==='group'&&vis(n));
+  const tiers={};groups.forEach(g=>{const t=tier(g.name);if(!tiers[t])tiers[t]=[];tiers[t].push(g.x);});
+  const tkeys=Object.keys(tiers).map(Number).sort();
+  const NAMES=['PERIMETER','APP TIER','DATA TIER','MONITORING / CLOUD'];
+  tkeys.forEach((t,ti)=>{
+    if(ti===0)return;
+    const ax=tiers[tkeys[ti-1]].reduce((a,b)=>a+b,0)/tiers[tkeys[ti-1]].length;
+    const bx=tiers[tkeys[ti]].reduce((a,b)=>a+b,0)/tiers[tkeys[ti]].length;
+    const sp=toS((ax+bx)/2,0);
+    ctx.beginPath();ctx.setLineDash([4,6]);ctx.strokeStyle='#2A3547';ctx.lineWidth=1;
+    ctx.moveTo(sp.x,0);ctx.lineTo(sp.x,canvas.height);ctx.stroke();ctx.setLineDash([]);
+    const tsp=toS(tiers[tkeys[ti]].reduce((a,b)=>a+b,0)/tiers[tkeys[ti]].length,0);
+    ctx.fillStyle='#2A3547';ctx.font='700 10px -apple-system,system-ui,sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(NAMES[tkeys[ti]]||'',tsp.x,8);
+  });
+}
+
+function drawLink(lk){
+  const na=nodes.find(n=>n.id===lk.a),nb=nodes.find(n=>n.id===lk.b);
+  if(!na||!nb||!vis(na)||!vis(nb))return;
+  const pa=toS(na.x,na.y),pb=toS(nb.x,nb.y);
+  const hot=hovered&&(hovered===na||hovered===nb);
+
+  if(lk.type==='dep'){
+    const base=hot?.88:.45;
+    const alpha=linkAlpha(lk,base);if(alpha<.01)return;
+    const col=`rgba(63,185,80,${alpha})`;
+    const dx=pb.x-pa.x,dy=pb.y-pa.y,len=Math.sqrt(dx*dx+dy*dy)||1;
+    const er=nb.R*zScale,ex=pb.x-dx/len*er,ey=pb.y-dy/len*er;
+    ctx.beginPath();ctx.setLineDash([5,3]);ctx.strokeStyle=col;ctx.lineWidth=hot?2:1.5;
+    ctx.moveTo(pa.x,pa.y);ctx.lineTo(ex,ey);ctx.stroke();ctx.setLineDash([]);
+    const ang=Math.atan2(dy,dx),hs=8;
+    ctx.beginPath();ctx.moveTo(ex,ey);
+    ctx.lineTo(ex-Math.cos(ang-.4)*hs,ey-Math.sin(ang-.4)*hs);
+    ctx.lineTo(ex-Math.cos(ang+.4)*hs,ey-Math.sin(ang+.4)*hs);
+    ctx.closePath();ctx.fillStyle=col;ctx.fill();
+    // Edge label on hover or zoom > 1.2
+    if((hot||zScale>1.2)&&alpha>.25){
+      const mx=(pa.x+ex)/2,my=(pa.y+ey)/2;
+      ctx.font=`500 10px -apple-system,system-ui,sans-serif`;
+      const tw=ctx.measureText(nb.name).width;
+      ctx.fillStyle='rgba(13,17,23,.9)';ctx.fillRect(mx-tw/2-3,my-7,tw+6,14);
+      ctx.fillStyle=`rgba(63,185,80,${Math.min(alpha*1.4,1)})`;
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(nb.name,mx,my);
+    }
+  }else{
+    const base=lk.type==='parent'?.12:.07;
+    const alpha=linkAlpha(lk,base);if(alpha<.01)return;
+    ctx.beginPath();ctx.strokeStyle=`rgba(155,173,196,${alpha})`;ctx.lineWidth=lk.type==='parent'?1.5:1;
+    ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();
+  }
+}
+
+function drawHull(gname,col){
+  const all=nodes.filter(n=>(n.group===gname||n.name===gname)&&vis(n));
+  if(all.length<2)return;
+  const xs=all.map(n=>n.x),ys=all.map(n=>n.y);
+  const minX=Math.min(...xs)-38,maxX=Math.max(...xs)+38,minY=Math.min(...ys)-38,maxY=Math.max(...ys)+38;
+  const p1=toS(minX,minY),p2=toS(maxX,maxY);
+  const rx=(p2.x-p1.x)/2,ry=(p2.y-p1.y)/2,cx=(p1.x+p2.x)/2,cy=(p1.y+p2.y)/2;
+  const {r,g,b}=hexRgb(col);
+  const grpNode=nodes.find(n=>n.kind==='group'&&n.name===gname);
+  const a=grpNode?nodeAlpha(grpNode):1;
+  ctx.beginPath();ctx.ellipse(cx,cy,Math.max(rx,20),Math.max(ry,20),0,0,Math.PI*2);
+  ctx.fillStyle=`rgba(${r},${g},${b},${.06*a})`;
+  ctx.strokeStyle=`rgba(${r},${g},${b},${.22*a})`;
+  ctx.lineWidth=1.5;ctx.setLineDash([4,5]);ctx.fill();ctx.stroke();ctx.setLineDash([]);
+}
+
+function drawNode(n){
+  if(!vis(n))return;
+  const p=toS(n.x,n.y),R=n.R*zScale;
+  const hot=hovered===n,sel=selected===n;
+  const col=n.color,{r,g,b}=hexRgb(col);
+  const a=nodeAlpha(n);
+
+  if(n.kind==='group'){
+    ctx.beginPath();
+    for(let i=0;i<6;i++){const ang=i/6*Math.PI*2-Math.PI/6;i===0?ctx.moveTo(p.x+Math.cos(ang)*R,p.y+Math.sin(ang)*R):ctx.lineTo(p.x+Math.cos(ang)*R,p.y+Math.sin(ang)*R);}
+    ctx.closePath();
+    ctx.fillStyle=`rgba(${r},${g},${b},${.12*a+(sel?.06:0)})`;
+    ctx.strokeStyle=sel?`rgba(232,237,244,${a})`:(hot?`rgba(${r},${g},${b},${a})`:`rgba(${r},${g},${b},${.6*a})`);
+    ctx.lineWidth=sel?2.5:(hot?2:1.5);ctx.fill();ctx.stroke();
+    ctx.fillStyle=`rgba(${hot||sel?232:r},${hot||sel?237:g},${hot||sel?244:b},${a})`;
+    ctx.font=`600 ${Math.max(10,R*.38)}px -apple-system,system-ui,sans-serif`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(n.name.length>13?n.name.slice(0,12)+'…':n.name,p.x,p.y);
+    const hc=nodes.filter(x=>x.kind==='host'&&x.group===n.name&&vis(x)).length;
+    if(hc>0){
+      const bx=p.x+R*.72,by=p.y-R*.72,br=9;
+      ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);
+      ctx.fillStyle=`rgba(28,34,48,${a})`;ctx.strokeStyle=`rgba(${r},${g},${b},${.5*a})`;ctx.lineWidth=1.5;ctx.fill();ctx.stroke();
+      ctx.fillStyle=`rgba(${r},${g},${b},${a})`;ctx.font=`700 9px -apple-system,system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(hc,bx,by);
+    }
+  }else{
+    ctx.beginPath();ctx.arc(p.x,p.y,R,0,Math.PI*2);
+    ctx.fillStyle=`rgba(28,34,48,${a})`;
+    ctx.strokeStyle=sel?`rgba(232,237,244,${a})`:(hot?`rgba(${r},${g},${b},${a})`:`rgba(${r},${g},${b},${.55*a})`);
+    ctx.lineWidth=sel?2.5:(hot?2:1.5);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.arc(p.x,p.y,R*.35,0,Math.PI*2);
+    ctx.fillStyle=`rgba(${r},${g},${b},${(hot||sel?.8:.4)*a})`;ctx.fill();
+    // Notes dot
+    if(notes[n.name]){ctx.beginPath();ctx.arc(p.x-R*.7,p.y-R*.7,5,0,Math.PI*2);ctx.fillStyle=`rgba(88,166,255,${a})`;ctx.fill();}
+    if(n.services.length>0){const bx=p.x+R*.72,by=p.y+R*.72,br=8;ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);ctx.fillStyle=`rgba(63,185,80,${.15*a})`;ctx.strokeStyle=`rgba(63,185,80,${.5*a})`;ctx.lineWidth=1.5;ctx.fill();ctx.stroke();ctx.fillStyle=`rgba(63,185,80,${a})`;ctx.font=`700 8px -apple-system,system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(n.services.length,bx,by);}
+    if(n.install.length>0){const bx=p.x+R*.72,by=p.y-R*.72,br=8;ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);ctx.fillStyle=`rgba(210,153,34,${.15*a})`;ctx.strokeStyle=`rgba(210,153,34,${.5*a})`;ctx.lineWidth=1.5;ctx.fill();ctx.stroke();ctx.fillStyle=`rgba(210,153,34,${a})`;ctx.font=`700 8px -apple-system,system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(n.install.length,bx,by);}
+    if(zScale>.4){
+      ctx.fillStyle=`rgba(${hot||sel?232:155},${hot||sel?237:173},${hot||sel?244:196},${a})`;
+      ctx.font=`${Math.max(10,11*Math.min(zScale,1.2))}px -apple-system,system-ui,sans-serif`;
+      ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(n.name,p.x,p.y+R+5);
+      if(n.ip&&(hot||sel)&&zScale>.65){ctx.fillStyle=`rgba(77,100,128,${a})`;ctx.font=`10px monospace`;ctx.fillText(n.ip,p.x,p.y+R+18);}
+    }
+  }
+}
+
+function render(){
+  resize();ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawGrid();drawTierSep();
+  if(nodes.length)sim();
+  nodes.filter(n=>n.kind==='group'&&vis(n)).forEach(n=>drawHull(n.name,n.color));
+  links.forEach(drawLink);
+  nodes.forEach(drawNode);
+  requestAnimationFrame(render);
+}
+
+// ═══════════════════════════════════════
+// SEARCH
+// ═══════════════════════════════════════
+function onSearch(val){
+  const res=document.getElementById('search-results');
+  if(!val.trim()||!nodes.length){res.classList.remove('show');return;}
+  const q=val.toLowerCase();
+  const matches=nodes.filter(n=>n.name.toLowerCase().includes(q)||(n.kind==='host'&&n.group.toLowerCase().includes(q))||(n.ip&&n.ip.includes(q))).slice(0,8);
+  if(!matches.length){res.classList.remove('show');return;}
+  res.innerHTML=matches.map(n=>`
+    <div class="sr-item" onclick="jumpTo('${n.name}')">
+      <div class="sr-dot" style="background:${n.color}"></div>
+      <span>${highlight(n.name,q)}</span>
+      <span class="sr-kind">${n.kind==='group'?'group':n.group}</span>
+    </div>`).join('');
+  res.classList.add('show');
+}
+function highlight(str,q){const i=str.toLowerCase().indexOf(q);if(i<0)return str;return str.slice(0,i)+'<b style="color:var(--t1)">'+str.slice(i,i+q.length)+'</b>'+str.slice(i+q.length);}
+function searchKey(e){if(e.key==='Escape'){document.getElementById('search-results').classList.remove('show');document.getElementById('search').value='';}}
+function jumpTo(name){
+  const n=nodes.find(x=>x.name===name);if(!n)return;
+  document.getElementById('search-results').classList.remove('show');
+  document.getElementById('search').value='';
+  zScale=1.4;
+  pX=canvasCX()-n.x*zScale;
+  pY=canvas.height/2-n.y*zScale;
+  document.getElementById('zlbl').textContent=Math.round(zScale*100)+'%';
+  showDetail(n);
+}
+
+// ═══════════════════════════════════════
+// DETAIL PANEL
+// ═══════════════════════════════════════
+function showDetail(n){
+  selected=n;
+  if(!n){closeDetail();return;}
+  document.getElementById('d-name').textContent=n.name;
+  document.getElementById('d-meta').textContent=(n.kind==='host'?n.group:' GROUP')+(n.ip?' · '+n.ip:'');
+
+  // Shift gfilter and persist badge away from panel
+  document.getElementById('gfilter').classList.add('panel-open');
+  document.getElementById('persist-badge').classList.add('panel-open');
+
+  if(n.kind==='host'){
+    document.getElementById('d-svcs').innerHTML=n.services.length?n.services.map(s=>`<span class="dtag s">${s}</span>`).join(''):'<span class="dtag v">none</span>';
+    document.getElementById('d-inst').innerHTML=n.install.length?n.install.map(s=>`<span class="dtag i">📦 ${s}</span>`).join(''):'<span class="dtag v">none</span>';
+    const out=links.filter(lk=>lk.type==='dep'&&lk.a===n.id);
+    document.getElementById('d-deps').innerHTML=out.length?out.map(lk=>{const t=nodes.find(x=>x.id===lk.b);return t?`<div class="dep-item" onclick="jumpTo('${t.name}')"><div class="dep-dot" style="background:${t.color}"></div><span class="dep-name">${t.name}</span><span class="dep-dir">→ uses</span></div>`:''}).join(''):'<span class="dtag v">none</span>';
+    const inn=links.filter(lk=>lk.type==='dep'&&lk.b===n.id);
+    document.getElementById('d-rdeps').innerHTML=inn.length?inn.map(lk=>{const s=nodes.find(x=>x.id===lk.a);return s?`<div class="dep-item" onclick="jumpTo('${s.name}')"><div class="dep-dot" style="background:${s.color}"></div><span class="dep-name">${s.name}</span><span class="dep-dir">← used by</span></div>`:''}).join(''):'<span class="dtag v">none</span>';
+    const ve=Object.entries(n.vars||{});
+    document.getElementById('d-vars').innerHTML=ve.length?ve.map(([k,v])=>`<span class="dtag v">${k}=${v}</span>`).join(''):'<span class="dtag v">none</span>';
+  }else{
+    const members=nodes.filter(x=>x.kind==='host'&&x.group===n.name);
+    document.getElementById('d-svcs').innerHTML=members.length?members.map(m=>`<div class="dep-item" onclick="jumpTo('${m.name}')"><div class="dep-dot" style="background:${m.color}"></div><span class="dep-name">${m.name}</span><span class="dep-dir">${m.ip||''}</span></div>`).join(''):'<span class="dtag v">none</span>';
+    ['d-inst','d-deps','d-rdeps','d-vars'].forEach(id=>document.getElementById(id).innerHTML='<span class="dtag v">—</span>');
+  }
+  document.getElementById('note-input').value=notes[n.name]||'';
+  document.getElementById('detail').classList.add('show');
+}
+
+function closeDetail(){
+  selected=null;
+  document.getElementById('detail').classList.remove('show');
+  document.getElementById('gfilter').classList.remove('panel-open');
+  document.getElementById('persist-badge').classList.remove('panel-open');
+}
+
+function saveNote(){
+  if(!selected)return;
+  const val=document.getElementById('note-input').value;
+  if(val.trim())notes[selected.name]=val;else delete notes[selected.name];
+  queueSave();
+}
+
+// ═══════════════════════════════════════
+// ZOOM + PAN
+// ═══════════════════════════════════════
+function zoom(d){zScale=Math.max(.2,Math.min(4,zScale+d));document.getElementById('zlbl').textContent=Math.round(zScale*100)+'%';}
+function resetZoom(){zScale=1;pX=0;pY=0;document.getElementById('zlbl').textContent='100%';}
+
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const rect=canvas.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  const d=e.deltaY>0?-.1:.1,old=zScale;
+  zScale=Math.max(.2,Math.min(4,zScale+d));
+  pX=mx-(mx-pX)*zScale/old;pY=my-(my-pY)*zScale/old;
+  document.getElementById('zlbl').textContent=Math.round(zScale*100)+'%';
+},{passive:false});
+
+// ═══════════════════════════════════════
+// MOUSE
+// ═══════════════════════════════════════
+function nodeAt(sx,sy){const w=toW(sx,sy);return nodes.find(n=>{if(!vis(n))return false;const dx=n.x-w.x,dy=n.y-w.y;return Math.sqrt(dx*dx+dy*dy)<n.R+6/zScale;});}
+let clickN=null,cX=0,cY=0;
+
+canvas.addEventListener('mousemove',e=>{
+  const rect=canvas.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  if(dragging){
+    const w=toW(mx,my);dragging.x=w.x+dragOX;dragging.y=w.y+dragOY;dragging.vx=0;dragging.vy=0;
+    savedPositions[dragging.name]={x:dragging.x,y:dragging.y};
+    physicsStable=false;framesSinceMove=0;
+    return;
+  }
+  if(panning){pX=panPX+(mx-panSX);pY=panPY+(my-panSY);return;}
+  hovered=nodeAt(mx,my);canvas.style.cursor=hovered?'pointer':'grab';
+});
+
+canvas.addEventListener('mousedown',e=>{
+  const rect=canvas.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  const n=nodeAt(mx,my);
+  clickN=n;cX=e.clientX;cY=e.clientY;
+  if(n){dragging=n;const w=toW(mx,my);dragOX=n.x-w.x;dragOY=n.y-w.y;canvas.style.cursor='grabbing';}
+  else{panning=true;panSX=mx;panSY=my;panPX=pX;panPY=pY;canvas.style.cursor='grabbing';}
+});
+
+canvas.addEventListener('mouseup',e=>{
+  const moved=Math.abs(e.clientX-cX)>4||Math.abs(e.clientY-cY)>4;
+  if(!moved){const rect=canvas.getBoundingClientRect();const n=nodeAt(e.clientX-rect.left,e.clientY-rect.top);if(n)showDetail(n);else closeDetail();}
+  if(dragging){physicsStable=false;framesSinceMove=0;queueSave();}
+  dragging=null;panning=false;canvas.style.cursor=hovered?'pointer':'grab';
+});
+canvas.addEventListener('mouseleave',()=>{dragging=null;panning=false;});
+document.addEventListener('click',e=>{if(!document.getElementById('search-wrap').contains(e.target))document.getElementById('search-results').classList.remove('show');});
+
+// ═══════════════════════════════════════
+// SHARE URL (hash-encoded YAML)
+// ═══════════════════════════════════════
+function shareURL(){
+  const yaml=document.getElementById('editor').value.trim();
+  if(!yaml&&nodes.length===0){showToast('⚠ Nothing to share yet');return;}
+  try{
+    // Compress YAML into base64 URL hash
+    const encoded=btoa(unescape(encodeURIComponent(yaml)));
+    const url=location.origin+location.pathname+'#yaml='+encoded;
+    navigator.clipboard.writeText(url).then(()=>{
+      showToast('🔗 Link copied to clipboard');
+    }).catch(()=>{
+      // Fallback: prompt
+      prompt('Copy this link:',url);
+    });
+  }catch(e){showToast('⚠ Could not generate link');}
+}
+
+function showToast(msg){
+  const t=document.getElementById('share-toast');
+  t.textContent=msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+// Read URL hash on load
+function readURLHash(){
+  try{
+    const hash=location.hash;
+    if(!hash.startsWith('#yaml='))return false;
+    const encoded=hash.slice(6);
+    const yaml=decodeURIComponent(escape(atob(encoded)));
+    if(yaml){
+      document.getElementById('editor').value=yaml;
+      return true;
+    }
+  }catch(e){console.warn('URL hash parse failed',e);}
+  return false;
+}
+
+// ═══════════════════════════════════════
+// EXPORT / IMPORT SESSION JSON
+// ═══════════════════════════════════════
+function exportSession(){
+  if(!parsedData&&!document.getElementById('editor').value.trim()){
+    showToast('⚠ Nothing to export yet');return;
+  }
+  const session={
+    version:1,
+    yaml: document.getElementById('editor').value,
+    positions: savedPositions,
+    notes,
+    view:{zScale,pX,pY},
+    exported: new Date().toISOString()
+  };
+  const blob=new Blob([JSON.stringify(session,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  // Filename with timestamp
+  const ts=new Date().toISOString().slice(0,16).replace('T','-').replace(':','-');
+  a.download=`infraviz-session-${ts}.json`;
+  a.click();
+  showToast('💾 Session exported');
+}
+
+function importSession(input){
+  const file=input.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    try{
+      const s=JSON.parse(e.target.result);
+      if(!s.version||!s.yaml) throw new Error('Invalid session file');
+      // Restore everything
+      document.getElementById('editor').value=s.yaml||'';
+      savedPositions=s.positions||{};
+      notes=s.notes||{};
+      if(s.view){zScale=s.view.zScale||1;pX=s.view.pX||0;pY=s.view.pY||0;}
+      document.getElementById('zlbl').textContent=Math.round(zScale*100)+'%';
+      isFirstParse=false; // don't snap — restore positions
+      go();
+      showToast('✓ Session loaded');
+    }catch(err){
+      showToast('⚠ Invalid session file');
+      console.error(err);
+    }
+    input.value=''; // reset so same file can be re-imported
+  };
+  reader.readAsText(file);
+}
+function doExport(){
+  const tmp=document.createElement('canvas');tmp.width=canvas.width;tmp.height=canvas.height;
+  const tc=tmp.getContext('2d');tc.fillStyle='#0D1117';tc.fillRect(0,0,tmp.width,tmp.height);
+  tc.drawImage(canvas,0,0);
+  const a=document.createElement('a');a.href=tmp.toDataURL('image/png');a.download='infra-viz.png';a.click();
+}
+
+// ═══════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════
+function resize(){
+  const w=document.getElementById('carea');
+  if(canvas.width!==w.clientWidth||canvas.height!==w.clientHeight){canvas.width=w.clientWidth;canvas.height=w.clientHeight;}
+}
+
+function clearAll(){
+  nodes=[];links=[];files=[];parsedData=null;cidx=0;cmap={};
+  notes={};savedPositions={};isFirstParse=true;physicsStable=false;framesSinceMove=0;
+  localStorage.removeItem(LS_KEY);
+  renderFiles();
+  document.getElementById('empty').classList.remove('gone');
+  ['ctoolbar','gfilter','zbar','focus-hint','legend'].forEach(id=>document.getElementById(id).classList.remove('show'));
+  closeDetail();
+  document.getElementById('err').classList.remove('on');
+  document.getElementById('editor').value='';
+  ['sg','sh','ss','si'].forEach(id=>document.getElementById(id).textContent='—');
+  resetZoom();
+}
+
+// ═══════════════════════════════════════
+// RIGHT-CLICK CONTEXT MENU
+// ═══════════════════════════════════════
+let ctxNode=null;
+
+canvas.addEventListener('contextmenu',e=>{
+  e.preventDefault();
+  const rect=canvas.getBoundingClientRect();
+  const n=nodeAt(e.clientX-rect.left,e.clientY-rect.top);
+  if(!n||n.kind==='group'){hideCtxMenu();return;}
+  ctxNode=n;
+  const menu=document.getElementById('ctx-menu');
+  // Position near cursor but keep in viewport
+  const mx=Math.min(e.clientX,window.innerWidth-200);
+  const my=Math.min(e.clientY,window.innerHeight-160);
+  menu.style.left=mx+'px';
+  menu.style.top=my+'px';
+  // Show/hide remove-dep option based on whether node has deps
+  const hasDeps=links.some(lk=>lk.type==='dep'&&(lk.a===n.id||lk.b===n.id));
+  document.getElementById('ctx-rm-dep').style.display=hasDeps?'flex':'none';
+  menu.classList.add('show');
+});
+
+function hideCtxMenu(){document.getElementById('ctx-menu').classList.remove('show');ctxNode=null;}
+document.addEventListener('click',e=>{
+  if(!document.getElementById('search-wrap').contains(e.target))document.getElementById('search-results').classList.remove('show');
+  if(!document.getElementById('ctx-menu').contains(e.target))hideCtxMenu();
+});
+
+document.getElementById('ctx-inspect').onclick=()=>{if(ctxNode){showDetail(ctxNode);hideCtxMenu();}};
+
+document.getElementById('ctx-del-node').onclick=()=>{
+  if(!ctxNode)return;
+  // Remove node and all its links
+  links=links.filter(lk=>lk.a!==ctxNode.id&&lk.b!==ctxNode.id);
+  nodes=nodes.filter(n=>n!==ctxNode);
+  delete savedPositions[ctxNode.name];
+  if(selected===ctxNode)closeDetail();
+  hideCtxMenu();physicsStable=false;queueSave();
+};
+
+document.getElementById('ctx-add-dep').onclick=()=>{
+  if(!ctxNode)return;
+  openDepModal('add',ctxNode);
+  hideCtxMenu();
+};
+
+document.getElementById('ctx-rm-dep').onclick=()=>{
+  if(!ctxNode)return;
+  openDepModal('remove',ctxNode);
+  hideCtxMenu();
+};
+
+// ═══════════════════════════════════════
+// DEP PICKER MODAL
+// ═══════════════════════════════════════
+let depModalMode='add',depModalNode=null;
+
+function openDepModal(mode,n){
+  depModalMode=mode;depModalNode=n;
+  document.getElementById('dep-modal-title').textContent=
+    mode==='add'?`Add depends_on for ${n.name}`:`Remove dependency from ${n.name}`;
+  document.getElementById('dep-search').value='';
+  filterDepList('');
+  document.getElementById('dep-modal').classList.add('show');
+  document.getElementById('dep-search').focus();
+}
+
+function closeDepModal(){
+  document.getElementById('dep-modal').classList.remove('show');
+  depModalNode=null;
+}
+
+function filterDepList(q){
+  const list=document.getElementById('dep-list');
+  if(!depModalNode){list.innerHTML='';return;}
+  const search=q.toLowerCase();
+
+  if(depModalMode==='add'){
+    // Show all hosts except self and existing deps
+    const existingDeps=new Set(links.filter(lk=>lk.type==='dep'&&lk.a===depModalNode.id).map(lk=>lk.b));
+    const candidates=nodes.filter(n=>
+      n.kind==='host'&&n.id!==depModalNode.id&&!existingDeps.has(n.id)&&
+      (!search||n.name.toLowerCase().includes(search))
+    );
+    list.innerHTML=candidates.length
+      ?candidates.map(n=>`
+        <div class="dep-opt" onclick="addDep('${n.name}')">
+          <div class="dep-opt-dot" style="background:${n.color}"></div>
+          ${n.name} <span style="color:var(--t3);font-size:10px;margin-left:auto">${n.group}</span>
+        </div>`).join('')
+      :'<div style="padding:8px 10px;font-size:11px;color:var(--t3)">No hosts available</div>';
+  } else {
+    // Show existing deps
+    const depLinks=links.filter(lk=>lk.type==='dep'&&(lk.a===depModalNode.id||lk.b===depModalNode.id));
+    const candidates=depLinks.map(lk=>{
+      const other=nodes.find(n=>n.id===(lk.a===depModalNode.id?lk.b:lk.a));
+      const dir=lk.a===depModalNode.id?'→ uses':'← used by';
+      return other?{node:other,lk,dir}:null;
+    }).filter(Boolean).filter(x=>!search||x.node.name.toLowerCase().includes(search));
+    list.innerHTML=candidates.length
+      ?candidates.map(x=>`
+        <div class="dep-opt" onclick="removeDep(${x.lk.a},${x.lk.b})">
+          <div class="dep-opt-dot" style="background:${x.node.color}"></div>
+          ${x.node.name} <span style="color:var(--t3);font-size:10px;margin-left:6px">${x.dir}</span>
+          <span style="margin-left:auto;color:var(--red);font-size:11px">✕</span>
+        </div>`).join('')
+      :'<div style="padding:8px 10px;font-size:11px;color:var(--t3)">No dependencies</div>';
+  }
+}
+
+function addDep(targetName){
+  const target=nodes.find(n=>n.name===targetName);
+  if(!target||!depModalNode)return;
+  links.push({a:depModalNode.id,b:target.id,type:'dep',len:170});
+  physicsStable=false;framesSinceMove=0;
+  closeDepModal();
+  if(selected===depModalNode)showDetail(depModalNode);
+  queueSave();
+}
+
+function removeDep(aId,bId){
+  links=links.filter(lk=>!(lk.type==='dep'&&lk.a===aId&&lk.b===bId));
+  physicsStable=false;framesSinceMove=0;
+  closeDepModal();
+  if(selected===depModalNode)showDetail(depModalNode);
+  queueSave();
+}
+
+// Close modal on backdrop click
+document.getElementById('dep-modal').addEventListener('click',e=>{
+  if(e.target===document.getElementById('dep-modal'))closeDepModal();
+});
+
+function loadEx(name){document.getElementById('editor').value=EX[name]||'';switchTab('edit');go();}
+
+function switchTab(t){
+  document.getElementById('t-edit').classList.toggle('on',t==='edit');
+  document.getElementById('t-files').classList.toggle('on',t==='files');
+  document.getElementById('editor').style.display=t==='edit'?'block':'none';
+  document.getElementById('file-list').style.display=t==='files'?'flex':'none';
+}
+
+let resizing=false;
+document.getElementById('rh').addEventListener('mousedown',e=>{resizing=true;e.preventDefault();});
+document.addEventListener('mousemove',e=>{if(!resizing)return;const nw=e.clientX;if(nw>160&&nw<560)document.getElementById('left').style.width=nw+'px';});
+document.addEventListener('mouseup',()=>{resizing=false;});
+
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&e.target.id!=='note-input'){e.preventDefault();go();}
+  if(e.key==='Escape'){
+    closeDetail();
+    document.getElementById('search-results').classList.remove('show');
+    document.getElementById('search').value='';
+    hideCtxMenu();
+    closeDepModal();
+  }
+  if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();doSnap();}
+  if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();document.getElementById('search').focus();}
+});
+
+// Auto-save YAML as user types
+document.getElementById('editor').addEventListener('input',queueSave);
+
+// Boot: URL hash → localStorage → blank
+if(readURLHash()){
+  // URL has a shared diagram — parse it, don't snap (no saved positions)
+  isFirstParse=true;
+  go();
+  // Clean hash from URL so it doesn't persist on refresh
+  history.replaceState(null,'',location.pathname+location.search);
+} else {
+  loadSession();
+}
+
+render();
+</script>
+</body>
+</html>

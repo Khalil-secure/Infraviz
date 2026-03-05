@@ -4,6 +4,8 @@
 
 Paste or drop your Ansible inventory and get an interactive graph with dependencies, services, and install requirements visualised in real time.
 
+![InfraViz demo](Infra_Viz_demo.gif)
+
 ## Features
 
 - Drop an entire Ansible folder — reads `inventory/`, `group_vars/`, `host_vars/` automatically
